@@ -8,8 +8,8 @@ spec:
 
   source:
     repoURL: https://github.com/ingleprayagraj7713-gif/DR-recovery.git
-    targetRevision: HEAD
-    path: k8s
+    targetRevision: main
+    path: cluserblue-eks
 
   destination:
     server: https://kubernetes.default.svc

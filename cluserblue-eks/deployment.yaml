@@ -15,5 +15,6 @@ spec:
       containers:
       - name: dr-blue
         image: 407296935001.dkr.ecr.us-east-1.amazonaws.com/blue:latest
+        imagePullPolicy: Always
         ports:
         - containerPort: 80

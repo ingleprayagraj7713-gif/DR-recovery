@@ -1,0 +1,21 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: dr-green
+  namespace: argocd
+spec:
+  project: default
+
+  source:
+    repoURL: https://github.com/ingleprayagraj7713-gif/DR-recovery.git
+    targetRevision: main
+    path: clusergreen-eks
+
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: default
+
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
