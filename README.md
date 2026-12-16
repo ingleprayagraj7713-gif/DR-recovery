@@ -1,34 +1,26 @@
 # DR-recovery
 
-Blue/Green disaster-recovery demo for EKS, managed by Argo CD. The Jenkins
-pipeline builds and pushes the selected app image to ECR, reapplies the
-selected cluster's Kubernetes manifests, and waits for its Deployment rollout.
-It is a manually started recovery job; it does not switch public traffic or
-change DNS.
+Blue/Green disaster recovery for two Amazon EKS clusters in `us-east-1`.
+Argo CD manages both clusters from one control plane, Jenkins provides a
+manual recovery deployment pipeline, and Route 53 handles DNS failover.
+
+## Current architecture
+
+- The central Argo CD installation runs on `green-cluster`.
+- The `dr-green` Application deploys `clusergreen-eks/` to the local Green
+  cluster.
+- The `dr-blue` Application deploys `cluserblue-eks/` to the registered
+  `blue-cluster`.
+- Both Applications track `main` and use automated sync, pruning, and
+  self-healing.
+- The old Argo CD installation on Blue was retired after the central
+  Application was verified healthy.
+- Jenkins builds and pushes images and rolls out the selected cluster.
+  Jenkins does not change DNS.
+- Route 53 failover records route `www.riderprince.store` to Blue (Primary)
+  or Green (Secondary) based on health checks.
 
 ## Argo CD
-
-Apply the Applications from a machine with access to the Argo CD cluster:
-
-```sh
-kubectl --context green apply -f argocd/argocd.yaml
-kubectl --context green apply -f argocd/argocd/dr-green.yaml
-```
-
-The Green EKS cluster hosts the central Argo CD. Both Applications track
-`main` and use automated sync with pruning and self-healing. The green
-Application targets the local cluster; the blue Application targets the
-registered Argo CD cluster named `blue-cluster`.
-
-To register Blue from a machine with both `green` and `blue` kubeconfig
-contexts, authenticate to the Argo CD instance on Green, then add Blue:
-
-```sh
-kubectl --context green -n argocd port-forward svc/argocd-server 8080:443
-argocd login localhost:8080 --username admin --insecure
-argocd cluster add blue --name blue-cluster --namespace default
-argocd cluster list
-```
 
 Apply the Applications to the central Green Argo CD:
 
@@ -37,38 +29,90 @@ kubectl --context green apply -f argocd/argocd.yaml
 kubectl --context green apply -f argocd/argocd/dr-green.yaml
 ```
 
-The old Blue Argo CD control plane was retired after the central `dr-blue`
-Application became Synced and Healthy. The Blue workload remains running and
-is now managed by the central Argo CD on Green.
+To register Blue from a machine with both `green` and `blue` kubeconfig
+contexts, authenticate to the Argo CD instance running on Green, then add
+Blue:
+
+```sh
+kubectl --context green -n argocd port-forward svc/argocd-server 8443:443
+argocd login localhost:8443 --username admin --insecure
+argocd cluster add blue --name blue-cluster --namespace default
+argocd cluster list
+```
+
+The Argo CD server is a ClusterIP service. The UI is available locally at
+`https://localhost:8443` while the port-forward command is running.
+
+Check Application health:
+
+```sh
+kubectl --context green get applications.argoproj.io -n argocd
+kubectl --context blue get deployment dr-blue -n default
+kubectl --context green get deployment dr-green -n default
+```
+
+Expected state is `Synced` and `Healthy` for both Applications, with two
+available replicas in each cluster.
+
+## Route 53 DNS and failover
+
+The public hosted zone is `riderprince.store`; its nameservers are delegated
+from GoDaddy to Route 53. The `www.riderprince.store` record is an `A` Alias
+with Failover routing:
+
+- Blue is the Primary target.
+- Green is the Secondary target.
+- Both records use their matching HTTP health check and evaluate ELB target
+  health.
+- Health checks use each load balancer DNS name, HTTP port `80`, path `/`,
+  a 30-second interval, and a failure threshold of three.
+
+Do not use the load balancers' resolved IP addresses in DNS records; those
+addresses can change. Use the ELB Alias targets and health-check DNS names.
+
+The apex `riderprince.store` currently has no A record; use
+`www.riderprince.store`. The services currently support HTTP on port 80 only.
+HTTPS requires a TLS-enabled ingress or load balancer and an ACM certificate.
+
+The GoDaddy zone previously contained an SPF TXT record
+(`v=spf1 include:secureserver.net ~all`). If GoDaddy email is still used,
+restore the SPF record in Route 53 and verify any MX, DKIM, and DMARC records
+before relying on email delivery.
+
+Verify DNS and the active site:
+
+```sh
+dig +short www.riderprince.store
+curl -i http://www.riderprince.store
+```
+
+Both health checks being healthy means Blue remains active; it does not prove
+that a failover has occurred. Test failover on a separate test record with a
+test-only Blue health check that returns an unhealthy response. Do not
+intentionally fail the production Blue health check to test DNS routing.
+Route 53 health-check and DNS-cache delays mean failover is not instantaneous.
 
 ## Jenkins recovery pipeline
 
 Create a Pipeline or Multibranch Pipeline job using this repository's
-`Jenkinsfile`. Run it manually and choose `green` (default), `blue`, or `both`
-as the recovery target. The pipeline builds the selected app from `green/` or
-`rk relecom app/`, pushes the `latest` image to the matching ECR repository,
-applies that cluster's manifests, and waits up to five minutes for its
-Deployment to become ready.
+`Jenkinsfile`. Run it manually and choose `green` (default), `blue`, or
+`both`. The pipeline builds the selected app from `green/` or
+`rk relecom app/`, pushes the commit-tagged and `latest` images to ECR,
+applies that cluster's manifests, restarts the Deployment, and waits up to
+five minutes for rollout completion.
 
 ### Jenkins prerequisites
 
 - An agent with Git, AWS CLI v2, Docker (including access to its daemon), and
-  `kubectl` installed, plus network access to ECR and the EKS API.
-- The Jenkins **Pipeline**, **Credentials Binding**, and **AWS Credentials**
+  `kubectl`, plus network access to ECR and both EKS APIs.
+- Jenkins **Pipeline**, **Credentials Binding**, and **AWS Credentials**
   plugins.
-- An AWS credential with ID `aws-jenkins`. Grant it ECR login and image push
+- An AWS credential with ID `aws-jenkins`. Grant ECR login and image-push
   permissions for the `blue` and `green` repositories, `eks:DescribeCluster`
   for `blue-cluster` and `green-cluster`, and Kubernetes permissions to apply
-  the manifests and restart/watch Deployments in the `default` namespace.
-  Configure EKS access entries/RBAC for that IAM identity.
-- ECR repositories named `blue` and `green` in account `407296935001`, region
-  `us-east-1`. Create them before the first run if they do not exist.
-- Argo CD installed and both Applications synced. Jenkins uses the same
-  `blue-cluster`/`green-cluster`, account, region, namespace, and ECR images
-  configured in `cluser.sh` and the manifests.
+  manifests and restart/watch Deployments in the `default` namespace.
+- ECR repositories `blue` and `green` in account `407296935001`, region
+  `us-east-1`.
 
-The manifests intentionally use the mutable `latest` tag with
-`imagePullPolicy: Always`; the pipeline restarts the Deployment after pushing
-the image so the selected cluster pulls the new image. To provide actual
-traffic failover, configure a DNS/Route 53 or ingress/load-balancer switching
-mechanism separately.
+Configure EKS access entries/RBAC for the Jenkins IAM identity. Create the
+ECR repositories before the first pipeline run if they do not exist.
