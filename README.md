@@ -37,9 +37,9 @@ kubectl --context green apply -f argocd/argocd.yaml
 kubectl --context green apply -f argocd/argocd/dr-green.yaml
 ```
 
-Keep the old Blue Argo CD in place until the central `dr-blue` Application is
-Synced and Healthy. Then retire the old Blue installation only if it manages
-no other applications.
+The old Blue Argo CD control plane was retired after the central `dr-blue`
+Application became Synced and Healthy. The Blue workload remains running and
+is now managed by the central Argo CD on Green.
 
 ## Jenkins recovery pipeline
 
