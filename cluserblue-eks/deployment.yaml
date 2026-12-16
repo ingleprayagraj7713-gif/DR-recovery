@@ -1,19 +1,19 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: dr-demo
+  name: dr-blue
 spec:
   replicas: 2
   selector:
     matchLabels:
-      app: dr-demo
+      app: dr-blue
   template:
     metadata:
       labels:
-        app: dr-demo
+        app: dr-blue
     spec:
       containers:
-      - name: dr-demo
-        image: 913305982052.dkr.ecr.us-east-1.amazonaws.com/blueapp:latest
+      - name: dr-blue
+        image: 407296935001.dkr.ecr.us-east-1.amazonaws.com/blue:latest
         ports:
         - containerPort: 80

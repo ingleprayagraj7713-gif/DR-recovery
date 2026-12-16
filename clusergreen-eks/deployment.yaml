@@ -1,19 +1,19 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: dr-demo
+  name: dr-green
 spec:
   replicas: 2
   selector:
     matchLabels:
-      app: dr-demo
+      app: dr-green
   template:
     metadata:
       labels:
-        app: dr-demo
+        app: dr-green
     spec:
       containers:
-      - name: dr-demo
-        image: 913305982052.dkr.ecr.us-east-1.amazonaws.
+      - name: dr-green
+        image: 407296935001.dkr.ecr.us-east-1.amazonaws.com/green:latest
         ports:
         - containerPort: 80
