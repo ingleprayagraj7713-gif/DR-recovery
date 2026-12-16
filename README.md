@@ -11,13 +11,35 @@ change DNS.
 Apply the Applications from a machine with access to the Argo CD cluster:
 
 ```sh
-kubectl apply -f argocd/argocd.yaml
-kubectl apply -f argocd/argocd/dr-green.yaml
+kubectl --context green apply -f argocd/argocd.yaml
+kubectl --context green apply -f argocd/argocd/dr-green.yaml
 ```
 
-Both Applications track `main` and use automated sync with pruning and
-self-healing. The blue Application uses `cluserblue-eks/`; the green
-Application uses `clusergreen-eks/`.
+The Green EKS cluster hosts the central Argo CD. Both Applications track
+`main` and use automated sync with pruning and self-healing. The green
+Application targets the local cluster; the blue Application targets the
+registered Argo CD cluster named `blue-cluster`.
+
+To register Blue from a machine with both `green` and `blue` kubeconfig
+contexts, authenticate to the Argo CD instance on Green, then add Blue:
+
+```sh
+kubectl --context green -n argocd port-forward svc/argocd-server 8080:443
+argocd login localhost:8080 --username admin --insecure
+argocd cluster add blue --name blue-cluster --namespace default
+argocd cluster list
+```
+
+Apply the Applications to the central Green Argo CD:
+
+```sh
+kubectl --context green apply -f argocd/argocd.yaml
+kubectl --context green apply -f argocd/argocd/dr-green.yaml
+```
+
+Keep the old Blue Argo CD in place until the central `dr-blue` Application is
+Synced and Healthy. Then retire the old Blue installation only if it manages
+no other applications.
 
 ## Jenkins recovery pipeline
 

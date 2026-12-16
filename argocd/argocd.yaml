@@ -1,7 +1,7 @@
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
-  name: dr-demo
+  name: dr-blue
   namespace: argocd
 spec:
   project: default
@@ -12,7 +12,7 @@ spec:
     path: cluserblue-eks
 
   destination:
-    server: https://kubernetes.default.svc
+    name: blue-cluster
     namespace: default
 
   syncPolicy:
